@@ -1,5 +1,17 @@
 # CablePeek
 
+<!-- fork: djnesmith — one block, so upstream merges stay easy -->
+## What this fork changes
+
+`djnesmith/cablepeek` changes upstream CablePeek. Details and checks are in
+[FORK-FEATURES.md](FORK-FEATURES.md).
+
+- **No in-app updates:** the updater and its menu items are gone. The app makes no network
+  requests. The text below about automatic updates does not apply here.
+- **Signed with the fork's own identity** and the hardened runtime, bundle ID
+  `com.djnesmith.cablepeek`.
+<!-- /fork -->
+
 A small Mac app that shows the USB-C link speed, or the charging power, at the screen edge next to the port when you plug something in. It stays for four seconds. Hover at that edge to see it again or eject the drive.
 
 ![Illustration of CablePeek on a laptop](docs/cablepeek.png)
