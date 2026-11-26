@@ -10,3 +10,4 @@
 !/SECURITY.md
 !/.github/
 !/FORK-FEATURES.md
+# build/ (fork: build/cablepeek.noindex) stays ignored by the /* rule above

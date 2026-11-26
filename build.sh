@@ -1,7 +1,8 @@
 #!/bin/zsh
 set -e
 cd "${0:h}"
-A=CablePeek.app/Contents; mkdir -p $A/MacOS
+# Fork: build output goes in build/cablepeek.noindex, which Spotlight and Alfred skip.
+B=build/cablepeek.noindex; A=$B/CablePeek.app/Contents; mkdir -p $A/MacOS
 cat > $A/Info.plist <<'P'
 <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>com.djnesmith.cablepeek</string>
@@ -18,4 +19,4 @@ if [ -z "$SIGN_IDENTITY" ]; then
   n=$(printf '%s' "$SIGN_IDENTITY" | grep -c . || true)
   if [ "$n" -ne 1 ]; then echo "build.sh: found $n Apple Development identities; set SIGN_IDENTITY" >&2; exit 1; fi
 fi
-codesign --force --options runtime --timestamp=none --sign "$SIGN_IDENTITY" CablePeek.app
+codesign --force --options runtime --timestamp=none --sign "$SIGN_IDENTITY" $B/CablePeek.app

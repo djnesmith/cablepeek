@@ -10,6 +10,8 @@
   requests. The text below about automatic updates does not apply here.
 - **Signed with the fork's own identity** and the hardened runtime, bundle ID
   `com.djnesmith.cablepeek`.
+- **Builds to `build/cablepeek.noindex/CablePeek.app`**, out of Spotlight and Alfred. Where this
+  README says `CablePeek.app`, use that path.
 <!-- /fork -->
 
 A small Mac app that shows the USB-C link speed, or the charging power, at the screen edge next to the port when you plug something in. It stays for four seconds. Hover at that edge to see it again or eject the drive.
