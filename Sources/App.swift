@@ -33,12 +33,12 @@ struct Card: View {
         default: return p.verdict ?? p.detail
         }
     }
-    /// Netzteil ohne USB-PD: gleicher Blitz, nur orange.
+    /// Charger without USB-PD: same lightning bolt, just orange.
     var slowCharge: Bool { p.main == nil && !p.isThunderbolt && p.charger?.pd == false }
     var color: Color { p.slowStorage || slowCharge ? .orange : (p.speedText == nil ? .secondary : .green) }
     var body: some View {
         HStack(spacing: 11) {
-            Image(systemName: p.slowStorage ? "exclamationmark" : (p.speedText == nil ? "cable.connector" : "bolt.fill"))
+            Image(systemName: p.sdMBs != nil ? "sdcard.fill" : p.slowStorage ? "exclamationmark" : (p.speedText == nil ? "cable.connector" : "bolt.fill"))
                 .font(.system(size: 13, weight: .semibold)).foregroundStyle(color).frame(width: 18)
             VStack(alignment: .leading, spacing: 2) {
                 Text(p.speedText ?? (settled ? L("Keine Daten", "No data") : L("Erkenne …", "Detecting …")))
@@ -57,7 +57,22 @@ struct Card: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: left ? .leading : .trailing)
     }
 }
-/// Erster Klick zählt sofort, ohne die App in den Vordergrund zu holen.
+/// Small glass indicator on the edge: shows where you can hover. Clicks pass through.
+struct Hint: View {
+    var body: some View {
+        Group {
+            if #available(macOS 26, *) { Capsule().fill(.white.opacity(0.08)).glassEffect(.regular, in: .capsule) }
+            else { Capsule().fill(.ultraThinMaterial) }
+        }
+        // Outlined in light and dark so it stays visible on any background.
+        .overlay(Capsule().strokeBorder(.white.opacity(0.45), lineWidth: 0.5).padding(0.5))
+        .overlay(Capsule().strokeBorder(.black.opacity(0.22), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.25), radius: 1.5)
+        .frame(width: 6, height: 40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+/// First click takes effect immediately without bringing the app to the foreground.
 final class CardHost: NSHostingView<Card> { override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true } }
 struct Glass: ViewModifier {
     func body(content: Content) -> some View {
@@ -69,6 +84,31 @@ struct Glass: ViewModifier {
 @MainActor final class Overlay {
     private var panels: [Int: NSPanel] = [:]
     private var timers: [Int: Timer] = [:]
+    private var hints: [Int: NSPanel] = [:]
+    static var hintsOn: Bool {
+        get { UserDefaults.standard.object(forKey: "edgeHints") as? Bool ?? false }   // Fork: off by default (FORK-FEATURES #4)
+        set { UserDefaults.standard.set(newValue, forKey: "edgeHints") }
+    }
+    /// Hint for each occupied port when its card is not open.
+    func syncHints(_ ports: [PortState]) {
+        var want: Set<Int> = []
+        for p in ports where Self.hintsOn && p.active && panels[p.number] == nil {
+            guard let f = Self.frame(p), let s = Self.screen() else { continue }
+            want.insert(p.number)
+            let r = NSRect(x: Self.left(p) ? s.frame.minX : s.frame.maxX - 14, y: f.midY - 26, width: 14, height: 52)
+            let w = hints[p.number] ?? {
+                let w = NSPanel(contentRect: r, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+                w.isOpaque = false; w.backgroundColor = .clear; w.hasShadow = false
+                w.level = .statusBar; w.ignoresMouseEvents = true; w.hidesOnDeactivate = false
+                w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+                w.contentView = NSHostingView(rootView: Hint())
+                hints[p.number] = w; return w
+            }()
+            if w.frame != r { w.setFrame(r, display: true) }
+            w.orderFrontRegardless()
+        }
+        for (n, w) in hints where !want.contains(n) { w.orderOut(nil); hints[n] = nil }
+    }
     static func screen() -> NSScreen? {
         NSScreen.screens.first {
             guard let id = $0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return false }
@@ -76,21 +116,22 @@ struct Glass: ViewModifier {
         } ?? NSScreen.main
     }
     static let size = NSSize(width: 420, height: 100)
-    static func left(_ p: PortState) -> Bool { !p.location.hasPrefix("right") }
+    static func left(_ p: PortState) -> Bool { !p.location.hasPrefix("right") && p.location != "sd" }
     static func frame(_ p: PortState) -> NSRect? {
         guard let s = screen() else { return nil }
         let l = p.location
-        // Die Ports liegen hinten am Gehäuse, also unten am Bildschirm nahe dem Scharnier.
-        // Ohne bekannte Lage nach Nummer stapeln, damit sich nichts überdeckt.
-        let dy: CGFloat = l == "magsafe" ? 230 : l.hasSuffix("back") ? 150 : l.hasSuffix("front") ? 70 : l == "left" || l == "right" ? 110 : 70 + 80 * CGFloat(p.number - 1)
+        // The ports are at the back of the case, so at the bottom of the screen near the hinge.
+        // If the location is unknown, stack by number to avoid overlap.
+        // The SD slot is at the front right, so lower than the right USB-C port.
+        let dy: CGFloat = l == "sd" ? 20 : l == "magsafe" ? 230 : l.hasSuffix("back") ? 150 : l.hasSuffix("front") ? 70 : l == "left" || l == "right" ? 110 : 70 + 80 * CGFloat(p.number - 1)
         return NSRect(origin: NSPoint(x: left(p) ? s.frame.minX : s.frame.maxX - size.width, y: s.frame.minY + dy), size: size)
     }
-    /// Schmaler Streifen am Rand, der die Anzeige hervorholt.
+    /// Narrow strip along the edge that reveals the display.
     static func edge(_ p: PortState) -> NSRect? {
         guard let f = frame(p) else { return nil }
         return NSRect(x: left(p) ? f.minX - 1 : f.maxX - 5, y: f.midY - 35, width: 6, height: 70)
     }
-    /// Sichtbare Karte (ohne leeren Teil des Fensters).
+    /// Visible card (excluding the empty part of the window).
     func card(_ p: PortState) -> NSRect? {
         guard let f = Self.frame(p), let w = panels[p.number] else { return nil }
         let cw = min(f.width, (w.contentView as? NSHostingView<Card>).map { $0.fittingSize.width } ?? 300)
@@ -113,7 +154,7 @@ struct Glass: ViewModifier {
             w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
             panels[p.number] = w; return w
         }()
-        // Nur beim Hovern klickbar (Auswerfen), sonst gehen Klicks durch.
+        // Clickable only while hovered (eject); otherwise clicks pass through.
         w.ignoresMouseEvents = !interactive
         w.contentView = CardHost(rootView: Card(p: p, settled: settled, left: left, interactive: interactive))
         if fresh {
@@ -155,7 +196,7 @@ struct Glass: ViewModifier {
         let menu = NSMenu(); menu.delegate = self; item.menu = menu
         ports = Hardware.scan(); icon()
         listen()
-        // Liest nur die Mausposition mit, fängt keine Ereignisse ab.
+        // Tracks only the mouse position; does not intercept events.
         NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
             MainActor.assumeIsolated { self?.mouse(NSEvent.mouseLocation) }
         }
@@ -190,22 +231,22 @@ struct Glass: ViewModifier {
             let old = ports.first { $0.number == p.number }
             if !p.active { if connectedAt.removeValue(forKey: p.number) != nil || old?.active == true { overlay.hide(p.number); shown[p.number] = nil; held.remove(p.number) }; continue }
             if old?.active != true || old?.uuid != p.uuid { connectedAt[p.number] = Date(); shown[p.number] = nil }
-            // 8 s nach dem Einstecken nachführen, danach nur noch Menü.
+            // Keep updating for 8 s after plugging in, then only in the menu.
             guard let t = connectedAt[p.number] else { continue }
             let age = Date().timeIntervalSince(t)
             let settled = age > 3
-            // Zuerst gewinnt kurz Type-C (5 V, 15 W), USB-PD folgt nach ~0,5 s. Bis dahin nicht anzeigen;
-            // reine 5-V-Netzteile erscheinen nach der Einschwingzeit trotzdem.
+            // Type-C is briefly selected first (5 V, 15 W); USB-PD follows after ~0.5 s. Don't show it until then;
+            // pure 5 V chargers still appear after the settling period.
             if !settled, p.charger?.pd == false { p.charger = nil }
             let key = "\(p.speedText ?? "")|\(p.verdict ?? "")|\(p.detail)|\(settled || p.speedText != nil)"
             if shown[p.number] != key, !held.contains(p.number) { shown[p.number] = key; overlay.show(p, settled: settled) }
             if age > 8 { connectedAt[p.number] = nil }
         }
-        ports = now; icon()
+        ports = now; icon(); overlay.syncHints(ports)
     }
     func icon() {
         let slow = ports.contains { $0.active && $0.slowStorage }
-        // Eigenes Zeichen: USB-C-Buchse. Langsam = kleiner Punkt, kein Alarm-Dreieck.
+        // Custom icon: USB-C port. Slow = small dot, not a warning triangle.
         let img = NSImage(size: NSSize(width: 24, height: 16), flipped: false) { _ in
             NSColor.black.set()
             let port = NSBezierPath(roundedRect: NSRect(x: 1, y: 4, width: 17, height: 8), xRadius: 4, yRadius: 4)
@@ -230,6 +271,7 @@ struct Glass: ViewModifier {
             } else if held.remove(n) != nil, overlay.visible(n) { overlay.hideSoon(n, 0.4) }
             if !overlay.visible(n), Overlay.edge(p)?.contains(m) == true { over = n }
         }
+        overlay.syncHints(ports)
         if held.isEmpty { poll?.invalidate(); poll = nil }
         else if poll == nil {
             poll = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
@@ -239,7 +281,7 @@ struct Glass: ViewModifier {
         if over == dwell?.port { return }
         dwell?.timer.invalidate(); dwell = nil
         guard let n = over else { return }
-        // Kurz warten, damit blosses Vorbeifahren nichts auslöst.
+        // Wait briefly so simply passing by doesn't trigger anything.
         dwell = (n, Timer.scheduledTimer(withTimeInterval: 0.2, repeats: false) { _ in
             MainActor.assumeIsolated {
                 self.dwell = nil
@@ -252,6 +294,7 @@ struct Glass: ViewModifier {
         })
     }
     @objc func showAll() { for p in Hardware.scan() where p.active { overlay.show(p, settled: true, seconds: 8) } }
+    @objc func edgeHints() { Overlay.hintsOn.toggle(); overlay.syncHints(ports) }
     @objc func login() {
         do { if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() } }
         catch { NSAlert(error: error).runModal() }
@@ -264,11 +307,11 @@ struct Glass: ViewModifier {
             let i = NSMenuItem(title: "\(p.place): \(p.active ? (p.speedText ?? L("keine Daten", "no data")) : L("frei", "empty"))", action: nil, keyEquivalent: "")
             if p.active {
                 let sub = NSMenu()
-                for d in p.devices { sub.addItem(withTitle: "\(d.name)\(d.volumes.isEmpty ? "" : " (\(d.volumes.joined(separator: ", ")))"): \(PortState.fmt(d.bps))", action: nil, keyEquivalent: "") }
+                for d in p.devices { sub.addItem(withTitle: "\(d.name)\(d.volumes.isEmpty ? "" : " (\(d.volumes.joined(separator: ", ")))"): \(p.sdMBs != nil ? "\(p.speedText!) (\(p.sdMode))" : PortState.fmt(d.bps))", action: nil, keyEquivalent: "") }
                 if let c = p.charger {
                     sub.addItem(withTitle: L("Laden", "Charging") + ": \(p.chargeText!)" + (c.maxWatts > c.watts ? L(", Netzteil bis \(c.maxWatts) W", ", charger up to \(c.maxWatts) W") : ""), action: nil, keyEquivalent: "")
                 }
-                sub.addItem(withTitle: p.cable.map { L("Kabelchip", "Cable chip") + ": \($0.speed), \($0.watts) W" } ?? L("Kein Kabelchip gefunden", "No cable chip found"), action: nil, keyEquivalent: "")
+                if p.sdMBs == nil { sub.addItem(withTitle: p.cable.map { L("Kabelchip", "Cable chip") + ": \($0.speed), \($0.watts) W" } ?? L("Kein Kabelchip gefunden", "No cable chip found"), action: nil, keyEquivalent: "") }
                 if let v = p.verdict { sub.addItem(withTitle: v, action: nil, keyEquivalent: "") }
                 i.submenu = sub
             }
@@ -278,6 +321,8 @@ struct Glass: ViewModifier {
         m.addItem(withTitle: L("Anzeigen", "Show now"), action: #selector(showAll), keyEquivalent: "").target = self
         let l = m.addItem(withTitle: L("Beim Anmelden starten", "Launch at login"), action: #selector(login), keyEquivalent: ""); l.target = self
         l.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        let h = m.addItem(withTitle: L("Markierung am Rand zeigen", "Show edge markers"), action: #selector(edgeHints), keyEquivalent: ""); h.target = self
+        h.state = Overlay.hintsOn ? .on : .off
         m.addItem(withTitle: L("Kaffee spendieren", "Buy me a coffee"), action: #selector(coffee), keyEquivalent: "").target = self
         m.addItem(withTitle: L("Beenden", "Quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
