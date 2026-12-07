@@ -14,6 +14,7 @@
   README says `CablePeek.app`, use that path.
 - **Edge markers are off by default** (upstream turns them on in 0.7). Turn them on with "Show edge
   markers" in the menu. The Homebrew line below installs upstream's build, not this fork.
+- **No coffee prompt** after a week of use (upstream 0.8). The "Buy me a coffee" menu item stays.
 <!-- /fork -->
 
 A small Mac app that shows the USB-C link speed, or the charging power, at the screen edge next to the port when you plug something in. It stays for four seconds. Hover at that edge to see it again or eject the drive.
