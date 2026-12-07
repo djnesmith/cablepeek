@@ -21,15 +21,15 @@ struct Card: View {
                     .background(Circle().fill(.primary.opacity(0.1))).contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .help(L("Auswerfen: ", "Eject: ") + volumes.joined(separator: ", "))
-            .accessibilityLabel(L("Auswerfen", "Eject"))
+            .help(L("Auswerfen: ", "Eject: ", "推出：") + volumes.joined(separator: ", "))
+            .accessibilityLabel(L("Auswerfen", "Eject", "推出"))
         }
     }
     var line: String {
         switch state {
-        case "busy": return L("Wird ausgeworfen …", "Ejecting …")
-        case "ok": return L("Ausgeworfen, Kabel kann raus", "Ejected, safe to unplug")
-        case "fail": return L("In Gebrauch, nicht ausgeworfen", "In use, not ejected")
+        case "busy": return L("Wird ausgeworfen …", "Ejecting …", "正在推出…")
+        case "ok": return L("Ausgeworfen, Kabel kann raus", "Ejected, safe to unplug", "已推出，可以安全拔出")
+        case "fail": return L("In Gebrauch, nicht ausgeworfen", "In use, not ejected", "设备正在使用，无法推出")
         default: return p.verdict ?? p.detail
         }
     }
@@ -41,11 +41,29 @@ struct Card: View {
             Image(systemName: p.sdMBs != nil ? "sdcard.fill" : p.slowStorage ? "exclamationmark" : (p.speedText == nil ? "cable.connector" : "bolt.fill"))
                 .font(.system(size: 13, weight: .semibold)).foregroundStyle(color).frame(width: 18)
             VStack(alignment: .leading, spacing: 2) {
-                Text(p.speedText ?? (settled ? L("Keine Daten", "No data") : L("Erkenne …", "Detecting …")))
+                Text(p.speedText ?? (settled ? L("Keine Daten", "No data", "暂无数据") : L("Erkenne …", "Detecting …", "正在检测…")))
                     .font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
                 if settled || p.speedText != nil {
                     Text(line).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                     if p.verdict != nil && state.isEmpty { Text(p.detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1) }
+                }
+                // Hovered with several devices behind a hub or dock: each one with its own speed.
+                if interactive && p.sdMBs == nil && p.listed.count > 1 {
+                    VStack(alignment: .leading, spacing: 1) {
+                        ForEach(Array(p.listed.prefix(6).enumerated()), id: \.offset) { _, d in
+                            HStack(spacing: 6) {
+                                Text(d.volumes.isEmpty ? d.name : d.volumes.joined(separator: ", ")).lineLimit(1)
+                                Spacer(minLength: 8)
+                                Text(PortState.fmt(d.bps)).monospacedDigit().foregroundStyle(d.bps < 1e9 && !d.volumes.isEmpty ? .orange : .secondary)
+                            }
+                        }
+                        if p.listed.count > 6 {
+                            let remaining = p.listed.count - 6
+                            Text(L("und \(remaining) weitere", "and \(remaining) more", "另有 \(remaining) 台设备"))
+                        }
+                    }
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .frame(maxWidth: 280).padding(.top, 4)
                 }
             }
             if interactive && !volumes.isEmpty { ejectPart }
@@ -115,7 +133,7 @@ struct Glass: ViewModifier {
             return CGDisplayIsBuiltin(id.uint32Value) != 0
         } ?? NSScreen.main
     }
-    static let size = NSSize(width: 420, height: 100)
+    static let size = NSSize(width: 420, height: 200)
     static func left(_ p: PortState) -> Bool { !p.location.hasPrefix("right") && p.location != "sd" }
     static func frame(_ p: PortState) -> NSRect? {
         guard let s = screen() else { return nil }
@@ -124,7 +142,8 @@ struct Glass: ViewModifier {
         // If the location is unknown, stack by number to avoid overlap.
         // The SD slot is at the front right, so lower than the right USB-C port.
         let dy: CGFloat = l == "sd" ? 20 : l == "magsafe" ? 230 : l.hasSuffix("back") ? 150 : l.hasSuffix("front") ? 70 : l == "left" || l == "right" ? 110 : 70 + 80 * CGFloat(p.number - 1)
-        return NSRect(origin: NSPoint(x: left(p) ? s.frame.minX : s.frame.maxX - size.width, y: s.frame.minY + dy), size: size)
+        // The window is taller than the card so a device list fits; keep its centre where it was.
+        return NSRect(origin: NSPoint(x: left(p) ? s.frame.minX : s.frame.maxX - size.width, y: s.frame.minY + dy - (size.height - 100) / 2), size: size)
     }
     /// Narrow strip along the edge that reveals the display.
     static func edge(_ p: PortState) -> NSRect? {
@@ -134,8 +153,9 @@ struct Glass: ViewModifier {
     /// Visible card (excluding the empty part of the window).
     func card(_ p: PortState) -> NSRect? {
         guard let f = Self.frame(p), let w = panels[p.number] else { return nil }
-        let cw = min(f.width, (w.contentView as? NSHostingView<Card>).map { $0.fittingSize.width } ?? 300)
-        return NSRect(x: Self.left(p) ? f.minX - 1 : f.maxX - cw, y: f.midY - 40, width: cw + 1, height: 80)
+        let fit = (w.contentView as? NSHostingView<Card>)?.fittingSize ?? NSSize(width: 300, height: 108)
+        let cw = min(f.width, fit.width), ch = max(80, min(f.height, fit.height))
+        return NSRect(x: Self.left(p) ? f.minX - 1 : f.maxX - cw, y: f.midY - ch / 2, width: cw + 1, height: ch)
     }
     func visible(_ n: Int) -> Bool { panels[n] != nil }
     func hideSoon(_ n: Int, _ t: Double) {
@@ -195,6 +215,7 @@ struct Glass: ViewModifier {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let menu = NSMenu(); menu.delegate = self; item.menu = menu
         ports = Hardware.scan(); icon()
+        if UserDefaults.standard.object(forKey: "firstRun") == nil { UserDefaults.standard.set(Date(), forKey: "firstRun") }
         listen()
         // Tracks only the mouse position; does not intercept events.
         NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
@@ -256,7 +277,7 @@ struct Glass: ViewModifier {
             return true
         }
         img.isTemplate = true
-        img.accessibilityDescription = slow ? L("CablePeek: langsame Verbindung", "CablePeek: slow connection") : "CablePeek"
+        img.accessibilityDescription = slow ? L("CablePeek: langsame Verbindung", "CablePeek: slow connection", "CablePeek：低速连接") : "CablePeek"
         item.button?.image = img
     }
     var dwell: (port: Int, timer: Timer)?
@@ -299,39 +320,80 @@ struct Glass: ViewModifier {
         do { if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() } }
         catch { NSAlert(error: error).runModal() }
     }
+    /// Text for bug reports: same as --dump, plus app, macOS and Mac model. No serials, no file names beyond volume names.
+    static func diagnostics() -> String {
+        var size = 0; sysctlbyname("hw.model", nil, &size, nil, 0)
+        var m = [CChar](repeating: 0, count: max(size, 1)); sysctlbyname("hw.model", &m, &size, nil, 0)
+        let model = String(decoding: m.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        let screens = NSScreen.screens.map { "\(Int($0.frame.width))x\(Int($0.frame.height))" }.joined(separator: ", ")
+        var out = "CablePeek \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") · macOS \(ProcessInfo.processInfo.operatingSystemVersionString) · \(model) · screens \(screens)\n"
+        for p in Hardware.scan() {
+            let at: String = Overlay.edge(p).map { "\(Int($0.midX)),\(Int($0.midY))" } ?? "-"
+            let cable: String = p.cable.map { "\($0.speed) \($0.watts)W" } ?? "no chip"
+            let charge: String = p.charger.map { "\(p.chargeText ?? "") (max \($0.maxWatts) W)" } ?? "no charge"
+            let tb: String = p.tbBps.map { "| TB \(PortState.fmt($0)) \(p.tbName)" } ?? ""
+            let parts: [String] = [p.place, "#\(p.number)", at, p.active ? "active" : "empty", p.speedText ?? "-", "|", p.detail, "|", p.verdict ?? "-", "|", cable, "|", charge, "|", p.transports.joined(separator: ","), tb]
+            out += parts.joined(separator: " ") + "\n"
+            for d in p.devices { out += "    \(String(format: "%08x", d.loc))\(d.hub ? " hub" : "") \(d.name) \(PortState.fmt(d.bps))\n" }
+        }
+        return out
+    }
+    @objc func copyDiagnostics() {
+        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(Self.diagnostics(), forType: .string)
+        let a = NSAlert(); a.messageText = L("Diagnose kopiert", "Diagnostics copied", "已复制诊断信息")
+        a.informativeText = L("Füge sie in ein GitHub-Issue ein. Sie enthält die Ports, Gerätenamen und dein Mac-Modell, keine Seriennummern.",
+                              "Paste it into a GitHub issue. It contains the ports, device names and your Mac model, no serial numbers.",
+                              "请将诊断信息粘贴到 GitHub Issue 中。内容包括端口、设备名称和 Mac 型号，不含序列号。")
+        a.addButton(withTitle: L("Issue öffnen", "Open issue", "打开 GitHub Issue"))
+        a.addButton(withTitle: L("OK", "OK", "好"))
+        NSApp.activate(ignoringOtherApps: true)
+        if a.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(URL(string: "https://github.com/diegobruegger-prog/cablepeek/issues/new")!) }
+    }
     @objc func coffee() { NSWorkspace.shared.open(URL(string: "https://buymeacoffee.com/diegoespresso")!) }
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
         ports = Hardware.scan(); icon()
+        let separator = L(": ", ": ", "：")
         for p in ports {
-            let i = NSMenuItem(title: "\(p.place): \(p.active ? (p.speedText ?? L("keine Daten", "no data")) : L("frei", "empty"))", action: nil, keyEquivalent: "")
+            let status = p.active ? (p.speedText ?? L("keine Daten", "no data", "暂无数据")) : L("frei", "empty", "未连接")
+            let i = NSMenuItem(title: "\(p.place)\(separator)\(status)", action: nil, keyEquivalent: "")
             if p.active {
                 let sub = NSMenu()
-                for d in p.devices { sub.addItem(withTitle: "\(d.name)\(d.volumes.isEmpty ? "" : " (\(d.volumes.joined(separator: ", ")))"): \(p.sdMBs != nil ? "\(p.speedText!) (\(p.sdMode))" : PortState.fmt(d.bps))", action: nil, keyEquivalent: "") }
-                if let c = p.charger {
-                    sub.addItem(withTitle: L("Laden", "Charging") + ": \(p.chargeText!)" + (c.maxWatts > c.watts ? L(", Netzteil bis \(c.maxWatts) W", ", charger up to \(c.maxWatts) W") : ""), action: nil, keyEquivalent: "")
+                for d in p.devices {
+                    let volumes = d.volumes.isEmpty ? "" : " (\(d.volumes.joined(separator: ", ")))"
+                    let speed = p.sdMBs != nil ? "\(p.speedText!) (\(p.sdMode))" : PortState.fmt(d.bps)
+                    sub.addItem(withTitle: "\(d.name)\(volumes)\(separator)\(speed)", action: nil, keyEquivalent: "")
                 }
-                if p.sdMBs == nil { sub.addItem(withTitle: p.cable.map { L("Kabelchip", "Cable chip") + ": \($0.speed), \($0.watts) W" } ?? L("Kein Kabelchip gefunden", "No cable chip found"), action: nil, keyEquivalent: "") }
+                if let c = p.charger, let charge = p.chargeText {
+                    let limit = c.maxWatts > c.watts ? L(", Netzteil bis \(c.maxWatts) W", ", charger up to \(c.maxWatts) W",
+                                                         "，充电器最高 \(c.maxWatts) W") : ""
+                    sub.addItem(withTitle: L("Laden", "Charging", "充电功率") + separator + charge + limit, action: nil, keyEquivalent: "")
+                }
+                if p.sdMBs == nil {
+                    let chip = p.cable.map { L("Kabelchip", "Cable chip", "线缆芯片") + separator + "\($0.speed), \($0.watts) W" }
+                    sub.addItem(withTitle: chip ?? L("Kein Kabelchip gefunden", "No cable chip found", "未检测到线缆芯片"), action: nil, keyEquivalent: "")
+                }
                 if let v = p.verdict { sub.addItem(withTitle: v, action: nil, keyEquivalent: "") }
                 i.submenu = sub
             }
             m.addItem(i)
         }
         m.addItem(.separator())
-        m.addItem(withTitle: L("Anzeigen", "Show now"), action: #selector(showAll), keyEquivalent: "").target = self
-        let l = m.addItem(withTitle: L("Beim Anmelden starten", "Launch at login"), action: #selector(login), keyEquivalent: ""); l.target = self
+        m.addItem(withTitle: L("Anzeigen", "Show now", "显示连接卡片"), action: #selector(showAll), keyEquivalent: "").target = self
+        let l = m.addItem(withTitle: L("Beim Anmelden starten", "Launch at login", "登录时启动"), action: #selector(login), keyEquivalent: ""); l.target = self
         l.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        let h = m.addItem(withTitle: L("Markierung am Rand zeigen", "Show edge markers"), action: #selector(edgeHints), keyEquivalent: ""); h.target = self
+        let h = m.addItem(withTitle: L("Markierung am Rand zeigen", "Show edge markers", "显示屏幕边缘标记"), action: #selector(edgeHints), keyEquivalent: ""); h.target = self
         h.state = Overlay.hintsOn ? .on : .off
-        m.addItem(withTitle: L("Kaffee spendieren", "Buy me a coffee"), action: #selector(coffee), keyEquivalent: "").target = self
-        m.addItem(withTitle: L("Beenden", "Quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        m.addItem(withTitle: L("Diagnose kopieren", "Copy diagnostics", "复制诊断信息"), action: #selector(copyDiagnostics), keyEquivalent: "").target = self
+        m.addItem(withTitle: L("Kaffee spendieren", "Buy me a coffee", "请我喝杯咖啡"), action: #selector(coffee), keyEquivalent: "").target = self
+        m.addItem(withTitle: L("Beenden", "Quit", "退出"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
 }
 
 @main struct Main {
     @MainActor static func main() {
         if CommandLine.arguments.contains("--dump") {
-            for p in Hardware.scan() { print(p.place, Overlay.edge(p).map { "\(Int($0.midX)),\(Int($0.midY))" } ?? "-", p.active ? "aktiv" : "frei", p.speedText ?? "-", "|", p.detail, "|", p.verdict ?? "-", "|", p.cable.map { "\($0.speed) \($0.watts)W" } ?? "kein Chip", "|", p.charger.map { "\(p.chargeText!) (max \($0.maxWatts) W)" } ?? "kein Laden") }
+            print(Delegate.diagnostics(), terminator: "")
             return
         }
         let d = Delegate(); NSApplication.shared.delegate = d

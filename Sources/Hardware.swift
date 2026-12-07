@@ -1,13 +1,20 @@
 import Foundation
 import IOKit
 
-let german = Locale.preferredLanguages.first?.hasPrefix("de") ?? false
-func L(_ de: String, _ en: String) -> String { german ? de : en }
+private let preferredLanguage = Locale.Language(identifier: Locale.preferredLanguages.first ?? "en")
+
+func L(_ de: String, _ en: String, _ zhHans: String) -> String {
+    switch preferredLanguage.languageCode?.identifier {
+    case "de": return de
+    case "zh" where preferredLanguage.script?.identifier == "Hans": return zhHans
+    default: return en
+    }
+}
 
 struct Cable { var speed: String; var bps: Double; var watts: Int }
 /// Negotiated charging contract (USB-PD) and the charger's total power offering.
 struct Charger { var watts: Int; var volts: Double; var maxWatts: Int; var pd: Bool }
-struct Device: Equatable { var name: String; var bps: Double; var volumes: [String]; var loc: UInt32 }
+struct Device: Equatable { var name: String; var bps: Double; var volumes: [String]; var loc: UInt32; var hub = false }
 struct PortState {
     var number: Int
     var active = false
@@ -22,10 +29,12 @@ struct PortState {
     var sdMode = ""
     var place: String {
         if magsafe { return "MagSafe" }
-        if sdMBs != nil || location == "sd" { return L("SD-Karte", "SD card") }
-        if location.isEmpty { return "Port \(number)" }
-        let t = ["left": "links", "right": "rechts", "back": "hinten", "front": "vorne", "middle": "Mitte"]
-        let s = location.split(separator: "-").map { german ? (t[String($0)] ?? String($0)) : String($0) }.joined(separator: " ")
+        if sdMBs != nil || location == "sd" { return L("SD-Karte", "SD card", "SD 卡") }
+        if location.isEmpty { return L("Port \(number)", "Port \(number)", "端口 \(number)") }
+        let t = ["left": L("links", "left", "左侧"), "right": L("rechts", "right", "右侧"),
+                 "back": L("hinten", "back", "后方"), "front": L("vorne", "front", "前方"),
+                 "middle": L("Mitte", "middle", "中部")]
+        let s = location.split(separator: "-").map { t[String($0)] ?? String($0) }.joined(separator: L(" ", " ", ""))
         return s.prefix(1).uppercased() + s.dropFirst()
     }
     var transports: [String] = []
@@ -47,6 +56,8 @@ struct PortState {
             storage.isEmpty ? a.bps > b.bps : a.bps < b.bps
         }
     }
+    /// Everything behind a hub or dock, without the hubs themselves, in plug order.
+    var listed: [Device] { devices.filter { !$0.hub }.sorted { $0.loc < $1.loc } }
     var slowStorage: Bool { sdMBs == nil && (main.map { !$0.volumes.isEmpty && $0.bps < 1e9 }) ?? false }
     var speedText: String? {
         if let s = sdMBs { return "\(Int(s.rounded())) MB/s" }
@@ -65,35 +76,52 @@ struct PortState {
     }
     static func copyTime(_ bps: Double) -> String { duration(100_000 / realMBs(bps)) }
     static func duration(_ s: Double) -> String {
-        return s < 90 ? "\(Int(s)) s" : s < 5400 ? "\(Int((s / 60).rounded())) min" : String(format: "%.1f h", s / 3600)
+        if s < 90 { return "\(Int(s)) \(L("s", "s", "秒"))" }
+        if s < 5400 { return "\(Int((s / 60).rounded())) \(L("min", "min", "分钟"))" }
+        return String(format: "%.1f %@", s / 3600, L("h", "h", "小时"))
     }
     var detail: String {
         // SD: bus limit minus about 10% for protocol overhead; the card itself may be slower.
         if let s = sdMBs, let m = main {
             let who = m.volumes.isEmpty ? m.name : m.volumes.joined(separator: ", ")
-            return L("SD-Karte · \(who) · 100 GB ab \(Self.duration(100_000 / (s * 0.9)))", "SD card · \(who) · 100 GB in about \(Self.duration(100_000 / (s * 0.9)))")
+            let time = Self.duration(100_000 / (s * 0.9))
+            return L("SD-Karte · \(who) · 100 GB ab \(time)", "SD card · \(who) · 100 GB in about \(time)",
+                     "SD 卡 · \(who) · 传输 100 GB 约需 \(time)")
         }
+        let charging = charger.map { L(" · lädt mit \($0.watts) W", " · charging at \($0.watts) W", " · 充电功率 \($0.watts) W") } ?? ""
         if let m = main {
             let who = m.volumes.isEmpty ? m.name : m.volumes.joined(separator: ", ")
-            let s = m.volumes.isEmpty ? who : L("\(who) · 100 GB ab \(Self.copyTime(m.bps))", "\(who) · 100 GB in about \(Self.copyTime(m.bps))")
-            return charger.map { s + L(" · lädt mit \($0.watts) W", " · charging at \($0.watts) W") } ?? s
+            if m.volumes.isEmpty { return who + charging }
+            let time = Self.copyTime(m.bps)
+            return L("\(who) · 100 GB ab \(time)", "\(who) · 100 GB in about \(time)", "\(who) · 传输 100 GB 约需 \(time)") + charging
         }
-        if isThunderbolt, tbBps != nil { return "Thunderbolt" + (tbName.isEmpty ? "" : " · \(tbName)") + (charger.map { L(" · lädt mit \($0.watts) W", " · charging at \($0.watts) W") } ?? "") }
-        if isThunderbolt { return L("Thunderbolt / USB4 verbunden", "Thunderbolt / USB4 connected") + (charger.map { L(" · lädt mit \($0.watts) W", " · charging at \($0.watts) W") } ?? "") }
+        if isThunderbolt, tbBps != nil { return "Thunderbolt" + (tbName.isEmpty ? "" : " · \(tbName)") + charging }
+        if isThunderbolt { return L("Thunderbolt / USB4 verbunden", "Thunderbolt / USB4 connected", "已连接 Thunderbolt / USB4") + charging }
         // As with devices, show only the name; voltage and the charger's maximum are in the menu.
         // MagSafe is only the cable; behind it is a regular USB-C charger, either PD or a slower one.
         if let c = charger {
-            let kind = c.pd ? L("PD-Netzteil", "PD charger") : L("Langsames Netzteil", "Slow charger")
+            let kind = c.pd ? L("PD-Netzteil", "PD charger", "PD 充电器") : L("Langsames Netzteil", "Slow charger", "低速充电器")
+            if let w = cableLimit { return kind + L(" · Kabel begrenzt auf \(w) W", " · cable limits it to \(w) W", " · 线缆将功率限制在 \(w) W") }
             return magsafe ? "MagSafe · " + kind : kind
         }
-        if let c = cable { return L("Nur Kabel oder Strom · Kabel bis \(c.speed)", "Cable or power only · cable up to \(c.speed)") }
-        return L("Kein Datengerät erkannt", "No data device detected")
+        if let c = cable {
+            return L("Nur Kabel oder Strom · Kabel bis \(c.speed)", "Cable or power only · cable up to \(c.speed)",
+                     "仅连接线缆或电源 · 线缆最高支持 \(c.speed)")
+        }
+        return L("Kein Datengerät erkannt", "No data device detected", "未检测到数据设备")
+    }
+    /// The cable's chip allows less power than the charger offers, and the contract sits at that limit.
+    var cableLimit: Int? {
+        guard !magsafe, let c = charger, let cb = cable, c.maxWatts > cb.watts, c.watts >= cb.watts - 2 else { return nil }
+        return cb.watts
     }
     var verdict: String? {
         guard slowStorage, let m = main else { return nil }
-        if let c = cable, c.bps <= m.bps { return L("Das Kabel kann nur USB 2", "This cable is USB 2 only") }
-        if let c = cable, c.bps > 1e9 { return L("Kabel kann mehr. Stecker oder Gerät prüfen", "Cable can do more. Check plug or device") }
-        return L("Bremse: Kabel, Stecker oder Gerät", "Bottleneck: cable, plug or device")
+        if let c = cable, c.bps <= m.bps { return L("Das Kabel kann nur USB 2", "This cable is USB 2 only", "此线缆仅支持 USB 2") }
+        if let c = cable, c.bps > 1e9 {
+            return L("Kabel kann mehr. Stecker oder Gerät prüfen", "Cable can do more. Check plug or device", "线缆支持更高速率，请检查插头或设备")
+        }
+        return L("Bremse: Kabel, Stecker oder Gerät", "Bottleneck: cable, plug or device", "可能的瓶颈：线缆、插头或设备")
     }
 }
 
@@ -166,7 +194,7 @@ enum Hardware {
             // MB/s = clock × data lines / 8; DDR transfers data twice per clock.
             let mbs = mhz * width / 8 * (mode.contains("DDR") ? 2 : 1)
             let info = prop(e, "Card Characteristics") as? [String: Any]
-            let name = (info?["Product Name"] as? String).map { "SD \($0)" } ?? L("SD-Karte", "SD card")
+            let name = (info?["Product Name"] as? String).map { "SD \($0)" } ?? L("SD-Karte", "SD card", "SD 卡")
             p.sdMBs = mbs; p.sdMode = mode
             p.devices = [Device(name: name, bps: mbs * 8e6, volumes: volumes(e, mounts()), loc: 0)]
         }
@@ -186,7 +214,10 @@ enum Hardware {
             defer { IOObjectRelease(it) }
             while case let c = IOIteratorNext(it), c != 0 {
                 defer { IOObjectRelease(c) }
-                guard IOObjectConformsTo(c, "IOThunderboltPort") != 0, (prop(c, "Port Number") as? NSNumber)?.intValue == up,
+                // Lane adapters come in pairs (1+2, 3+4). macOS may hide the upstream one and report the
+                // bonded link on its partner, e.g. ThinkPad Thunderbolt 3 Dock: no port 1, port 2 = 20 Gb/s x2.
+                guard IOObjectConformsTo(c, "IOThunderboltPort") != 0, let pn = (prop(c, "Port Number") as? NSNumber)?.intValue,
+                      (pn + 1) / 2 == (up + 1) / 2,
                       let sp = (prop(c, "Current Link Speed") as? NSNumber)?.intValue,
                       let w = (prop(c, "Current Link Width") as? NSNumber)?.intValue, w == 1 || w == 2 else { continue }
                 let lane: Double = [0x8: 10e9, 0x4: 20e9, 0x2: 40e9][sp] ?? 0
@@ -195,9 +226,19 @@ enum Hardware {
                 let socket = (IORegistryEntrySearchCFProperty(sw, kIOServicePlane, "Socket ID" as CFString, kCFAllocatorDefault, o) as? String).flatMap { Int($0) }
                 let name = [prop(sw, "Device Vendor Name") as? String, prop(sw, "Device Model Name") as? String].compactMap { $0 }.joined(separator: " ")
                 r.append((socket, lane * Double(w), name))
+                break   // one entry per device, even if both lanes of the pair report the link
             }
         }
         return r
+    }
+    /// locationID = bus byte, then one nibble per hub port. a is above d if its path is a prefix of d's.
+    static func above(_ a: UInt32, _ d: UInt32) -> Bool {
+        guard a >> 24 == d >> 24 else { return false }
+        var depth = 0
+        while depth < 6, (a >> (20 - 4 * UInt32(depth))) & 0xF != 0 { depth += 1 }
+        guard depth > 0 else { return false }
+        let mask: UInt32 = 0xFF00_0000 | (0x00FF_FFFF & ~(0x00FF_FFFF >> (4 * UInt32(depth))))
+        return a & mask == d & mask && (d >> (20 - 4 * UInt32(depth))) & 0xF != 0
     }
     static func scan() -> [PortState] {
         var ports: [Int: PortState] = [:]
@@ -250,8 +291,17 @@ enum Hardware {
         each("IOUSBHostDevice") { e in
             guard let l = (prop(e, "locationID") as? NSNumber)?.uint32Value, let n = bus[l >> 24],
                   let s = (prop(e, "UsbLinkSpeed") as? NSNumber)?.doubleValue else { return }
-            let name = prop(e, "USB Product Name") as? String ?? L("USB-Gerät", "USB device")
-            ports[n]?.devices.append(Device(name: name, bps: s, volumes: volumes(e, m), loc: l))
+            let name = prop(e, "USB Product Name") as? String ?? L("USB-Gerät", "USB device", "USB 设备")
+            let hub = (prop(e, "bDeviceClass") as? NSNumber)?.intValue == 9
+            ports[n]?.devices.append(Device(name: name, bps: s, volumes: volumes(e, m), loc: l, hub: hub))
+        }
+        // Behind a hub, a device is never faster than the links between it and the Mac.
+        for (n, p) in ports where p.devices.count > 1 {
+            ports[n]?.devices = p.devices.map { d in
+                var d = d
+                for a in p.devices where a.loc != d.loc && Self.above(a.loc, d.loc) { d.bps = min(d.bps, a.bps) }
+                return d
+            }
         }
         // One Thunderbolt device: unambiguous. For multiple devices, assign only by socket number.
         let tb = thunderbolt(), tbPorts = ports.values.filter { $0.isThunderbolt }.map(\.number)
