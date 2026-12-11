@@ -6,7 +6,7 @@ What `djnesmith/cablepeek` changes from `diegobruegger-prog/cablepeek`. The list
 `git log upstream/main..djnesmith`. Rule: every change adds its entry here and a line to the
 fork block at the top of `README.md`, in the same commit.
 
-Based on upstream 0.10 (16c56d0); merged from 0.4 (db816b1) and 0.7 (867cf6a) on 2026-11-27, and 0.10 on 2026-12-07. Upstream has no tests. After a merge, run `./build.sh` and
+Based on upstream 0.10 plus 60a91a2 (#10, menu bar icon width); merged from 0.4 (db816b1) and 0.7 (867cf6a) on 2026-11-27, 0.10 on 2026-12-07, and 60a91a2 on 2026-12-11. Upstream has no tests. After a merge, run `./build.sh` and
 `build/cablepeek.noindex/CablePeek.app/Contents/MacOS/CablePeek --dump`, then the checks below.
 
 ## Security
