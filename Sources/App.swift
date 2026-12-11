@@ -268,7 +268,8 @@ struct Glass: ViewModifier {
     func icon() {
         let slow = ports.contains { $0.active && $0.slowStorage }
         // Custom icon: USB-C port. Slow = small dot, not a warning triangle.
-        let img = NSImage(size: NSSize(width: 24, height: 16), flipped: false) { _ in
+        // Width only includes the dot area when the dot is shown (#10: empty space on the right).
+        let img = NSImage(size: NSSize(width: slow ? 24 : 19, height: 16), flipped: false) { _ in
             NSColor.black.set()
             let port = NSBezierPath(roundedRect: NSRect(x: 1, y: 4, width: 17, height: 8), xRadius: 4, yRadius: 4)
             port.lineWidth = 1.5; port.stroke()
