@@ -6,7 +6,7 @@ What `djnesmith/cablepeek` changes from `diegobruegger-prog/cablepeek`. The list
 `git log upstream/main..djnesmith`. Rule: every change adds its entry here and a line to the
 fork block at the top of `README.md`, in the same commit.
 
-Based on upstream 0.10 plus 60a91a2 (#10, menu bar icon width); merged from 0.4 (db816b1) and 0.7 (867cf6a) on 2026-11-27, 0.10 on 2026-12-07, and 60a91a2 on 2026-12-11. Upstream has no tests. After a merge, run `./build.sh` and
+Based on upstream 0.12 plus 5e262ea (website only); merged from 0.4 (db816b1) and 0.7 (867cf6a) on 2026-11-27, 0.10 on 2026-12-07, 60a91a2 on 2026-12-11, and 0.12 (077bbf7) on 2026-12-13. Upstream has no tests. After a merge, run `./build.sh` and
 `build/cablepeek.noindex/CablePeek.app/Contents/MacOS/CablePeek --dump`, then the checks below.
 
 ## Security
@@ -57,8 +57,10 @@ Upstream 0.6 added edge markers, small glass marks at the screen edge next to ea
   not exist), no marker shows; the menu item shows unchecked.
 
 ### 5. No coffee prompt
-Upstream 0.8 asks once for a coffee, in an alert, after a week of use and five plug-ins. Here
-`plugged()` and its call in the port refresh are deleted, so the alert never shows. The "Buy me a
+Upstream 0.8 asks once for a coffee, in an alert, after a week of use and five plug-ins; 0.12 also asks
+from the second day after a card showed a problem, via a new `askCoffee()`. Here `plugged()`,
+`askCoffee()` and the call in the port refresh are deleted, so the alert never shows. The alert's
+translations in `Sources/Strings.swift` stay, unused. The "Buy me a
 coffee" menu item stays. Upstream still writes a `firstRun` date at launch; nothing reads it here.
 - Files: `Sources/App.swift`
-- Check: `grep -n 'plugged\|coffeeAsked' Sources/*.swift` finds nothing.
+- Check: `grep -n 'plugged\|coffeeAsked\|askCoffee' Sources/*.swift` finds nothing.
