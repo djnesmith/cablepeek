@@ -1,5 +1,6 @@
 import Foundation
 import IOKit
+import AppKit
 
 private let preferredLanguage = Locale.Language(identifier: Locale.preferredLanguages.first ?? "en")
 
@@ -7,13 +8,36 @@ func L(_ de: String, _ en: String, _ zhHans: String) -> String {
     switch preferredLanguage.languageCode?.identifier {
     case "de": return de
     case "zh" where preferredLanguage.script?.identifier == "Hans": return zhHans
+    case let c? where Extra.langs.contains(c): return Extra.translate(en, c)
     default: return en
     }
 }
 
-struct Cable { var speed: String; var bps: Double; var watts: Int }
+struct Cable {
+    var speed: String; var bps: Double; var watts: Int
+    var active = false
+    /// Rough length in metres from the passive cable's signal latency (about 1 m per 10 ns); nil if unknown.
+    var metres: Int?
+    var vendorID: UInt16?
+    /// Extra chip details for the menu, e.g. "passive, about 1 m".
+    var extra: String {
+        var parts = [active ? L("aktiv", "active", "有源") : L("passiv", "passive", "无源")]
+        if let m = metres { parts.append(m > 7 ? L("über 7 m", "over 7 m", "超过 7 米") : L("etwa \(m) m", "about \(m) m", "约 \(m) 米")) }
+        return parts.joined(separator: L(", ", ", ", "，"))
+    }
+}
 /// Negotiated charging contract (USB-PD) and the charger's total power offering.
 struct Charger { var watts: Int; var volts: Double; var maxWatts: Int; var pd: Bool }
+/// External display: current refresh rate and the best one it offers at the same resolution.
+struct Screen: Equatable {
+    var name: String; var w: Int; var h: Int; var hz: Int; var best: Int
+    /// Set lower than the display can do at this resolution.
+    var slow: Bool { best > hz + 1 }
+    var advice: String {
+        L("Kann \(best) Hz. In Systemeinstellungen > Displays umstellen", "Can do \(best) Hz. Change it in System Settings > Displays",
+          "可达 \(best) Hz，请在“系统设置 > 显示器”中更改")
+    }
+}
 struct Device: Equatable { var name: String; var bps: Double; var volumes: [String]; var loc: UInt32; var hub = false }
 struct PortState {
     var number: Int
@@ -41,6 +65,7 @@ struct PortState {
     var cable: Cable?
     var charger: Charger?
     var devices: [Device] = []
+    var screen: Screen?
     var chargeText: String? {
         charger.map { c in
             let v = c.volts.rounded() == c.volts ? "\(Int(c.volts)) V" : String(format: "%.1f V", c.volts)
@@ -62,6 +87,7 @@ struct PortState {
     var speedText: String? {
         if let s = sdMBs { return "\(Int(s.rounded())) MB/s" }
         if let m = main { return Self.fmt(m.bps) }
+        if let s = screen, !isThunderbolt { return "\(s.hz) Hz" }
         if isThunderbolt { return tbBps.map(Self.fmt) ?? "Thunderbolt" }
         if let c = charger { return "\(c.watts) W" }
         return nil
@@ -95,6 +121,7 @@ struct PortState {
             let time = Self.copyTime(m.bps)
             return L("\(who) · 100 GB ab \(time)", "\(who) · 100 GB in about \(time)", "\(who) · 传输 100 GB 约需 \(time)") + charging
         }
+        if let s = screen, !isThunderbolt { return "\(s.name) · \(s.w) × \(s.h)" + charging }
         if isThunderbolt, tbBps != nil { return "Thunderbolt" + (tbName.isEmpty ? "" : " · \(tbName)") + charging }
         if isThunderbolt { return L("Thunderbolt / USB4 verbunden", "Thunderbolt / USB4 connected", "已连接 Thunderbolt / USB4") + charging }
         // As with devices, show only the name; voltage and the charger's maximum are in the menu.
@@ -116,6 +143,7 @@ struct PortState {
         return cb.watts
     }
     var verdict: String? {
+        if main == nil, let s = screen, s.slow { return s.advice }
         guard slowStorage, let m = main else { return nil }
         if let c = cable, c.bps <= m.bps { return L("Das Kabel kann nur USB 2", "This cable is USB 2 only", "此线缆仅支持 USB 2") }
         if let c = cable, c.bps > 1e9 {
@@ -143,7 +171,12 @@ enum Hardware {
         let i = Int(v & 7); guard i < speeds.count else { return nil }
         let amps = (v >> 5) & 3 == 2 ? 5 : 3
         let maxV = (v >> 9) & 3
-        return Cable(speed: speeds[i].0, bps: speeds[i].1, watts: amps == 5 && maxV == 3 ? 240 : amps * 20)
+        // Cable VDO bits 16..13: latency. For passive cables 1 = under 10 ns (~1 m) … 7 = 60-70 ns, 8 = over 70 ns.
+        let latency = Int((v >> 13) & 0xF)
+        let header = vdos[0].count >= 2 ? UInt16(vdos[0][vdos[0].startIndex]) | UInt16(vdos[0][vdos[0].startIndex + 1]) << 8 : nil
+        return Cable(speed: speeds[i].0, bps: speeds[i].1, watts: amps == 5 && maxV == 3 ? 240 : amps * 20,
+                     active: type == 4, metres: type == 3 && (1...8).contains(latency) ? latency : nil,
+                     vendorID: header.flatMap { $0 == 0 ? nil : $0 })
     }
     static func mounts() -> [String: String] {
         var p: UnsafeMutablePointer<statfs>?
@@ -240,6 +273,20 @@ enum Hardware {
         let mask: UInt32 = 0xFF00_0000 | (0x00FF_FFFF & ~(0x00FF_FFFF >> (4 * UInt32(depth))))
         return a & mask == d & mask && (d >> (20 - 4 * UInt32(depth))) & 0xF != 0
     }
+    /// External displays (no built-in, no mirrors) with current and best refresh rate at the same resolution.
+    static func screens() -> [Screen] {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16); var n: UInt32 = 0
+        guard CGGetOnlineDisplayList(16, &ids, &n) == .success else { return [] }
+        return ids.prefix(Int(n)).compactMap { id in
+            guard CGDisplayIsBuiltin(id) == 0, CGDisplayMirrorsDisplay(id) == kCGNullDirectDisplay,
+                  let m = CGDisplayCopyDisplayMode(id) else { return nil }
+            let hz = Int(m.refreshRate.rounded()); guard hz > 0 else { return nil }
+            let modes = CGDisplayCopyAllDisplayModes(id, [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary) as? [CGDisplayMode] ?? []
+            let best = modes.filter { $0.pixelWidth == m.pixelWidth && $0.pixelHeight == m.pixelHeight }.map { Int($0.refreshRate.rounded()) }.max() ?? hz
+            let name = NSScreen.screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == id }?.localizedName
+            return Screen(name: name ?? L("Bildschirm", "Display", "显示器"), w: m.pixelWidth, h: m.pixelHeight, hz: hz, best: max(best, hz))
+        }
+    }
     static func scan() -> [PortState] {
         var ports: [Int: PortState] = [:]
         each("IOPort") { e in
@@ -264,20 +311,35 @@ enum Hardware {
             ports[n]?.cable = decode(v, type: (md["Product Type"] as? NSNumber)?.intValue ?? 0)
         }
         // Charging power: count only sources with a negotiated contract; the highest wins.
-        each("IOPortFeaturePowerSource") { e in
-            let type = prop(e, "ParentPortTypeDescription") as? String ?? ""
-            guard type == "USB-C" || type.hasPrefix("MagSafe"),
-                  let pn = (prop(e, "ParentPortNumber") as? NSNumber)?.intValue,
+        // The source is read under its "Power In" parent: on newer Macs (e.g. Mac17,9, macOS 27) it is not a
+        // registered service and carries no port properties of its own, so a class match never finds it.
+        func source(_ e: io_registry_entry_t, _ type: String, _ pn: Int?) {
+            guard type == "USB-C" || type.hasPrefix("MagSafe"), let pn,
                   let win = prop(e, "WinningPowerSourceOption") as? [String: Any],
                   let mw = (win["Max Power (mW)"] as? NSNumber)?.intValue, mw > 0 else { return }
             let n = type.hasPrefix("MagSafe") ? magsafeBase + pn : pn
             let mv = (win["Voltage (mV)"] as? NSNumber)?.doubleValue ?? 0
             let opts = prop(e, "PowerSourceOptions") as? [[String: Any]] ?? []
             let best = opts.compactMap { ($0["Max Power (mW)"] as? NSNumber)?.intValue }.max() ?? mw
-            let c = Charger(watts: Int((Double(mw) / 1000).rounded()), volts: (mv / 100).rounded() / 10, maxWatts: Int((Double(max(best, mw)) / 1000).rounded()),
-                            pd: (prop(e, "PowerSourceName") as? String) == "USB-PD")
+            var nm = [CChar](repeating: 0, count: 128); IORegistryEntryGetName(e, &nm)
+            // The entry name counts only where the property is missing, so Macs that have it behave as before.
+            let pd = (prop(e, "PowerSourceName") as? String).map { $0 == "USB-PD" } ?? String(cString: nm).hasPrefix("USB-PD")
+            let c = Charger(watts: Int((Double(mw) / 1000).rounded()), volts: (mv / 100).rounded() / 10, maxWatts: Int((Double(max(best, mw)) / 1000).rounded()), pd: pd)
             // The last contract remains after unplugging, so only use it while the port is active.
             if ports[n]?.active == true, (ports[n]?.charger?.watts ?? 0) < c.watts { ports[n]?.charger = c }
+        }
+        each("IOPortFeaturePowerSource") { e in
+            source(e, prop(e, "ParentPortTypeDescription") as? String ?? "", (prop(e, "ParentPortNumber") as? NSNumber)?.intValue)
+        }
+        each("IOPortFeaturePowerIn") { pin in
+            let type = prop(pin, "ParentPortTypeDescription") as? String ?? "", pn = (prop(pin, "ParentPortNumber") as? NSNumber)?.intValue
+            var it: io_iterator_t = 0
+            guard IORegistryEntryGetChildIterator(pin, kIOServicePlane, &it) == KERN_SUCCESS else { return }
+            defer { IOObjectRelease(it) }
+            while case let c = IOIteratorNext(it), c != 0 {
+                if IOObjectConformsTo(c, "IOPortFeaturePowerSource") != 0 { source(c, type, pn) }
+                IOObjectRelease(c)
+            }
         }
         var bus: [UInt32: Int] = [:]
         each("AppleUSBHostPort") { e in
@@ -308,6 +370,15 @@ enum Hardware {
         for t in tb {
             guard let n = tb.count == 1 && tbPorts.count == 1 ? tbPorts.first : t.socket.flatMap({ tbPorts.contains($0) ? $0 : nil }) else { continue }
             ports[n]?.tbBps = t.bps; ports[n]?.tbName = t.name
+        }
+        // External display: only when it is clear which port it is on (one display, one port with DisplayPort,
+        // or one Thunderbolt port without drives). HDMI displays stay in the menu only.
+        let ext = screens()
+        if ext.count == 1 {
+            let active = ports.values.filter { $0.active && !$0.magsafe && $0.sdMBs == nil }
+            let dp = active.filter { $0.transports.contains("DisplayPort") }
+            let tbFree = active.filter { $0.isThunderbolt && $0.devices.allSatisfy { $0.volumes.isEmpty } }
+            if let n = (dp.count == 1 ? dp : dp.isEmpty && tbFree.count == 1 ? tbFree : []).first?.number { ports[n]?.screen = ext[0] }
         }
         // MagSafe first: it is at the far back on the left, before the USB-C ports.
         return ports.values.sorted { ($0.magsafe ? 0 : 1, $0.number) < ($1.magsafe ? 0 : 1, $1.number) }

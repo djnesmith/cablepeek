@@ -34,13 +34,15 @@ brew install --cask diegobruegger-prog/tap/cablepeek
 ## Good to know
 
 - Apple Silicon, macOS 14 or later. Liquid Glass on macOS 26, frosted glass before that.
-- The interface follows your preferred macOS language and supports English, German and Simplified Chinese.
+- The interface follows your preferred macOS language and supports English, German, French, Spanish, Japanese, Korean and Simplified Chinese. Corrections from native speakers are welcome.
 - **Not signed and not notarized.** The build has only an ad hoc signature, so macOS warns you on first launch. You can build it yourself instead.
 - Tested on a MacBook Pro with M2 Pro. Users report it working on a Mac mini with M4 Pro and a MacBook Pro with M6. Reports are welcome.
 - SD card slot (since 0.5): shows the speed of the card's bus mode, for example 100 MB/s for UHS-I SDR104, with a card icon instead of the bolt. That is the limit of the slot connection, a slow card can be slower.
 - Thunderbolt (since 0.5): shows the negotiated link speed, for example 40 Gb/s, when macOS reports it. Confirmed with a ThinkPad Thunderbolt 3 Dock (fix by [@odeemi](https://github.com/odeemi) in 0.8). If it only says "Thunderbolt", the value could not be read.
 - Hubs and docks (since 0.8): hover the card to see every device behind it with its own speed. A device is never shown faster than the hub link in front of it.
 - Charging (since 0.8): if the cable's chip allows less power than the charger offers, the card says the cable limits it, for example to 60 W.
+- Cable chip (since 0.12, by [@jarnail24](https://github.com/jarnail24)): the menu also shows whether the cable is active or passive and, for passive cables, its rough length from the chip's latency value.
+- Displays (since 0.12): plug in a monitor and the card shows its refresh rate, for example 60 Hz. If the display can do more at the same resolution, the card turns orange and says where to change it. Displays on HDMI are listed in the menu.
 - Edge markers (since 0.6, on by default since 0.7): a small glass mark stays at the screen edge next to every port in use, so you know where to hover. Turn them off with "Show edge markers" in the menu.
 - USB-A ports are not shown. On desktop Macs the card appears at the edge of the main screen.
 - Link speed depends on cable, plug and device. If the cable has a readable chip, CablePeek uses it. If it cannot tell what is slow, it says so.
@@ -51,7 +53,7 @@ brew install --cask diegobruegger-prog/tap/cablepeek
 
 ## Build
 
-Needs the Xcode command line tools with a macOS 26 SDK. With the macOS 27.2 SDK from the command line tools, `@State` does not compile (the SwiftUI macro plugin ships only with full Xcode).
+Needs the Xcode command line tools with a macOS 26 SDK. With the macOS 27.2 SDK from the command line tools, `@State` does not compile (the SwiftUI macro plugin ships only with full Xcode). If Xcode is installed, `build.sh` uses it automatically when the command line tools are selected.
 
 ```sh
 ./build.sh

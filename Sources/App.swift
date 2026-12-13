@@ -6,6 +6,8 @@ import ServiceManagement
 struct Card: View {
     let p: PortState; let settled: Bool; let left: Bool
     var interactive = false
+    var decor: Decor = .none
+    var since = Date()
     @State private var state = ""   // "", busy, ok, fail
     var volumes: [String] { p.devices.flatMap(\.volumes) }
     func eject() {
@@ -35,11 +37,14 @@ struct Card: View {
     }
     /// Charger without USB-PD: same lightning bolt, just orange.
     var slowCharge: Bool { p.main == nil && !p.isThunderbolt && p.charger?.pd == false }
-    var color: Color { p.slowStorage || slowCharge ? .orange : (p.speedText == nil ? .secondary : .green) }
+    var slowScreen: Bool { p.main == nil && p.screen?.slow == true }
+    var color: Color { p.slowStorage || slowCharge || slowScreen ? .orange : (p.speedText == nil ? .secondary : .green) }
     var body: some View {
         HStack(spacing: 11) {
-            Image(systemName: p.sdMBs != nil ? "sdcard.fill" : p.slowStorage ? "exclamationmark" : (p.speedText == nil ? "cable.connector" : "bolt.fill"))
-                .font(.system(size: 13, weight: .semibold)).foregroundStyle(color).frame(width: 18)
+            DecorIcon(decor: decor, since: since, color: color) {
+                Image(systemName: p.sdMBs != nil ? "sdcard.fill" : p.slowStorage ? "exclamationmark" : (p.main == nil && p.screen != nil && !p.isThunderbolt) ? "display" : (p.speedText == nil ? "cable.connector" : "bolt.fill"))
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(color).frame(width: 18)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(p.speedText ?? (settled ? L("Keine Daten", "No data", "暂无数据") : L("Erkenne …", "Detecting …", "正在检测…")))
                     .font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
@@ -69,6 +74,8 @@ struct Card: View {
             if interactive && !volumes.isEmpty { ejectPart }
         }
         .padding(.horizontal, 15).padding(.vertical, 10)
+        // Seasonal particles sit behind the text, on the glass.
+        .background(DecorLayer(decor: decor, since: since).clipShape(RoundedRectangle(cornerRadius: 20)))
         .modifier(Glass())
         .fixedSize()
         .padding(14)
@@ -93,22 +100,31 @@ struct Hint: View {
 /// First click takes effect immediately without bringing the app to the foreground.
 final class CardHost: NSHostingView<Card> { override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true } }
 struct Glass: ViewModifier {
+    @Environment(\.plainGlass) var plain
     func body(content: Content) -> some View {
-        if #available(macOS 26, *) { content.glassEffect(.regular, in: .rect(cornerRadius: 20)) }
+        if plain { content.background(Color(white: 0.16).opacity(0.92), in: RoundedRectangle(cornerRadius: 20)).environment(\.colorScheme, .dark) }
+        else if #available(macOS 26, *) { content.glassEffect(.regular, in: .rect(cornerRadius: 20)) }
         else { content.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20)) }
     }
 }
 
 @MainActor final class Overlay {
     private var panels: [Int: NSPanel] = [:]
+    /// When each card appeared, so its animation plays once and is not restarted by updates.
+    private var born: [Int: Date] = [:]
+    /// Christmas hat and snow from 1 to 26 December, see Anim.swift.
+    static var decor: Decor { Decor.forToday() }
     private var timers: [Int: Timer] = [:]
     private var hints: [Int: NSPanel] = [:]
     static var hintsOn: Bool {
         get { UserDefaults.standard.object(forKey: "edgeHints") as? Bool ?? false }   // Fork: off by default (FORK-FEATURES #4)
         set { UserDefaults.standard.set(newValue, forKey: "edgeHints") }
     }
+    private var lastPorts: [PortState] = []
+    var anyVisible: Bool { !panels.isEmpty }
     /// Hint for each occupied port when its card is not open.
     func syncHints(_ ports: [PortState]) {
+        lastPorts = ports
         var want: Set<Int> = []
         for p in ports where Self.hintsOn && p.active && panels[p.number] == nil {
             guard let f = Self.frame(p), let s = Self.screen() else { continue }
@@ -118,7 +134,8 @@ struct Glass: ViewModifier {
                 let w = NSPanel(contentRect: r, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
                 w.isOpaque = false; w.backgroundColor = .clear; w.hasShadow = false
                 w.level = .statusBar; w.ignoresMouseEvents = true; w.hidesOnDeactivate = false
-                w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+                // No .fullScreenAuxiliary: markers stay off full-screen apps such as videos and slides.
+                w.collectionBehavior = [.canJoinAllSpaces, .stationary]
                 w.contentView = NSHostingView(rootView: Hint())
                 hints[p.number] = w; return w
             }()
@@ -127,7 +144,14 @@ struct Glass: ViewModifier {
         }
         for (n, w) in hints where !want.contains(n) { w.orderOut(nil); hints[n] = nil }
     }
+    /// Cached: looked up on every mouse move otherwise. Cleared when displays change.
+    private static var cachedScreen: NSScreen??
+    static func screenChanged() { cachedScreen = nil }
     static func screen() -> NSScreen? {
+        if let c = cachedScreen { return c }
+        let s = findScreen(); cachedScreen = .some(s); return s
+    }
+    private static func findScreen() -> NSScreen? {
         NSScreen.screens.first {
             guard let id = $0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return false }
             return CGDisplayIsBuiltin(id.uint32Value) != 0
@@ -176,7 +200,9 @@ struct Glass: ViewModifier {
         }()
         // Clickable only while hovered (eject); otherwise clicks pass through.
         w.ignoresMouseEvents = !interactive
-        w.contentView = CardHost(rootView: Card(p: p, settled: settled, left: left, interactive: interactive))
+        if fresh { born[p.number] = Date() }
+        w.contentView = CardHost(rootView: Card(p: p, settled: settled, left: left, interactive: interactive,
+                                                decor: Self.decor, since: born[p.number] ?? Date()))
         if fresh {
             w.setFrame(NSRect(origin: NSPoint(x: end.x + (left ? -24 : 24), y: end.y), size: size), display: true)
             w.alphaValue = 0
@@ -192,10 +218,12 @@ struct Glass: ViewModifier {
         timers[n] = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { _ in
             MainActor.assumeIsolated { self.hide(n) }
         }
+        if fresh { syncHints(lastPorts) }
     }
     func hide(_ n: Int) {
         timers[n]?.invalidate()
         guard let w = panels.removeValue(forKey: n) else { return }
+        syncHints(lastPorts)
         NSAnimationContext.runAnimationGroup({ c in c.duration = 0.35; w.animator().alphaValue = 0 },
                                              completionHandler: { MainActor.assumeIsolated { w.orderOut(nil) } })
     }
@@ -221,8 +249,15 @@ struct Glass: ViewModifier {
         NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
             MainActor.assumeIsolated { self?.mouse(NSEvent.mouseLocation) }
         }
-        let t = Timer(timeInterval: 1, repeats: true) { _ in MainActor.assumeIsolated { self.refresh() } }
-        t.tolerance = 0.3; RunLoop.main.add(t, forMode: .common)
+        // Drives appearing or leaving change the names and the warning; rescan right away.
+        let ws = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didRenameVolumeNotification] {
+            ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.soon() } }
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { Overlay.screenChanged(); self?.soon() }
+        }
+        schedule()
         if CommandLine.arguments.contains("--demo") { showAll() }
         if CommandLine.arguments.contains("--demo-hover") { for p in ports where p.active { overlay.show(p, settled: true, seconds: 8, interactive: true) } }
     }
@@ -233,7 +268,9 @@ struct Glass: ViewModifier {
             while case let e = IOIteratorNext(it), e != 0 { IOObjectRelease(e) }
             MainActor.assumeIsolated { Unmanaged<Delegate>.fromOpaque(ctx!).takeUnretainedValue().soon() }
         }
-        for c in ["IOUSBHostDevice", "IOPortTransportComponentCCUSBPDSOPp", "IOPortTransportState", "IOPortFeaturePowerSource"] {
+        // IOMedia: SD cards and drives; IOThunderboltSwitch: Thunderbolt devices.
+        for c in ["IOUSBHostDevice", "IOPortTransportComponentCCUSBPDSOPp", "IOPortTransportState", "IOPortFeaturePowerSource",
+                  "IOMedia", "IOThunderboltSwitch"] {
             for k in [kIOFirstMatchNotification, kIOTerminatedNotification] {
                 var it: io_iterator_t = 0
                 guard IOServiceAddMatchingNotification(notify, k, IOServiceMatching(c), cb, Unmanaged.passUnretained(self).toOpaque(), &it) == KERN_SUCCESS else { continue }
@@ -241,6 +278,16 @@ struct Glass: ViewModifier {
                 iters.append(it)
             }
         }
+    }
+    /// Fast while a port is settling after a plug-in, slow fallback otherwise; IOKit and mount
+    /// notifications trigger a scan immediately, so the slow timer only catches missed changes.
+    var tick: Timer?
+    func schedule() {
+        let interval: TimeInterval = connectedAt.isEmpty ? 5 : 1
+        if let t = tick, t.isValid, t.timeInterval == interval { return }
+        tick?.invalidate()
+        let t = Timer(timeInterval: interval, repeats: true) { _ in MainActor.assumeIsolated { self.refresh() } }
+        t.tolerance = interval * 0.3; RunLoop.main.add(t, forMode: .common); tick = t
     }
     func soon() {
         if pending { return }; pending = true
@@ -263,7 +310,7 @@ struct Glass: ViewModifier {
             if shown[p.number] != key, !held.contains(p.number) { shown[p.number] = key; overlay.show(p, settled: settled) }
             if age > 8 { connectedAt[p.number] = nil }
         }
-        ports = now; icon(); overlay.syncHints(ports)
+        ports = now; icon(); overlay.syncHints(ports); schedule()
     }
     func icon() {
         let slow = ports.contains { $0.active && $0.slowStorage }
@@ -285,6 +332,10 @@ struct Glass: ViewModifier {
     var held: Set<Int> = []
     var poll: Timer?
     func mouse(_ m: NSPoint) {
+        // Most moves are nowhere near an edge or a card: nothing to do.
+        if held.isEmpty, dwell == nil, !overlay.anyVisible {
+            guard let s = Overlay.screen()?.frame, m.x <= s.minX + 8 || m.x >= s.maxX - 8 else { return }
+        }
         var over: Int?
         for p in ports where p.active {
             let n = p.number
@@ -293,7 +344,6 @@ struct Glass: ViewModifier {
             } else if held.remove(n) != nil, overlay.visible(n) { overlay.hideSoon(n, 0.4) }
             if !overlay.visible(n), Overlay.edge(p)?.contains(m) == true { over = n }
         }
-        overlay.syncHints(ports)
         if held.isEmpty { poll?.invalidate(); poll = nil }
         else if poll == nil {
             poll = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
@@ -330,9 +380,11 @@ struct Glass: ViewModifier {
         var out = "CablePeek \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") · macOS \(ProcessInfo.processInfo.operatingSystemVersionString) · \(model) · screens \(screens)\n"
         for p in Hardware.scan() {
             let at: String = Overlay.edge(p).map { "\(Int($0.midX)),\(Int($0.midY))" } ?? "-"
-            let cable: String = p.cable.map { "\($0.speed) \($0.watts)W" } ?? "no chip"
+            let cable: String = p.cable.map { c in
+                "\(c.speed) \(c.watts)W \(c.active ? "active" : "passive")" + (c.metres.map { " ~\($0)m" } ?? "") + (c.vendorID.map { String(format: " vid %04x", $0) } ?? "")
+            } ?? "no chip"
             let charge: String = p.charger.map { "\(p.chargeText ?? "") (max \($0.maxWatts) W)" } ?? "no charge"
-            let tb: String = p.tbBps.map { "| TB \(PortState.fmt($0)) \(p.tbName)" } ?? ""
+            let tb: String = (p.tbBps.map { "| TB \(PortState.fmt($0)) \(p.tbName)" } ?? "") + (p.screen.map { " | screen \($0.w)x\($0.h) \($0.hz)/\($0.best) Hz" } ?? "")
             let parts: [String] = [p.place, "#\(p.number)", at, p.active ? "active" : "empty", p.speedText ?? "-", "|", p.detail, "|", p.verdict ?? "-", "|", cable, "|", charge, "|", p.transports.joined(separator: ","), tb]
             out += parts.joined(separator: " ") + "\n"
             for d in p.devices { out += "    \(String(format: "%08x", d.loc))\(d.hub ? " hub" : "") \(d.name) \(PortState.fmt(d.bps))\n" }
@@ -371,13 +423,21 @@ struct Glass: ViewModifier {
                     sub.addItem(withTitle: L("Laden", "Charging", "充电功率") + separator + charge + limit, action: nil, keyEquivalent: "")
                 }
                 if p.sdMBs == nil {
-                    let chip = p.cable.map { L("Kabelchip", "Cable chip", "线缆芯片") + separator + "\($0.speed), \($0.watts) W" }
+                    let chip = p.cable.map { L("Kabelchip", "Cable chip", "线缆芯片") + separator + "\($0.speed), \($0.watts) W, \($0.extra)" }
                     sub.addItem(withTitle: chip ?? L("Kein Kabelchip gefunden", "No cable chip found", "未检测到线缆芯片"), action: nil, keyEquivalent: "")
                 }
                 if let v = p.verdict { sub.addItem(withTitle: v, action: nil, keyEquivalent: "") }
                 i.submenu = sub
             }
             m.addItem(i)
+        }
+        // External displays, also those on HDMI: refresh rate, and a hint when it is set lower than possible.
+        for sc in Hardware.screens() {
+            let i = NSMenuItem(title: "\(sc.name)\(separator)\(sc.hz) Hz", action: nil, keyEquivalent: "")
+            let sub = NSMenu()
+            sub.addItem(withTitle: "\(sc.w) × \(sc.h) · \(sc.hz) Hz", action: nil, keyEquivalent: "")
+            if sc.slow { sub.addItem(withTitle: sc.advice, action: nil, keyEquivalent: "") }
+            i.submenu = sub; m.addItem(i)
         }
         m.addItem(.separator())
         m.addItem(withTitle: L("Anzeigen", "Show now", "显示连接卡片"), action: #selector(showAll), keyEquivalent: "").target = self
@@ -393,6 +453,7 @@ struct Glass: ViewModifier {
 
 @main struct Main {
     @MainActor static func main() {
+        if let i = CommandLine.arguments.firstIndex(of: "--animations-video"), i + 1 < CommandLine.arguments.count { AnimVideo.run(CommandLine.arguments[i + 1]); return }
         if CommandLine.arguments.contains("--dump") {
             print(Delegate.diagnostics(), terminator: "")
             return
