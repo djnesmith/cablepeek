@@ -41,6 +41,7 @@ brew install --cask diegobruegger-prog/tap/cablepeek
 - Thunderbolt (since 0.5): shows the negotiated link speed, for example 40 Gb/s, when macOS reports it. Confirmed with a ThinkPad Thunderbolt 3 Dock (fix by [@odeemi](https://github.com/odeemi) in 0.8). If it only says "Thunderbolt", the value could not be read.
 - Hubs and docks (since 0.8): hover the card to see every device behind it with its own speed. A device is never shown faster than the hub link in front of it.
 - Charging (since 0.8): if the cable's chip allows less power than the charger offers, the card says the cable limits it, for example to 60 W.
+- USB-C power out: on supported Macs, the card shows how many watts the port is supplying next to the link speed, for example 480 Mb/s · 10.5 W. It updates once a second while visible. For a hub this is the whole port, and for a phone it includes power used by the phone itself.
 - Cable chip (since 0.12, by [@jarnail24](https://github.com/jarnail24)): the menu also shows whether the cable is active or passive and, for passive cables, its rough length from the chip's latency value.
 - Displays (since 0.12): plug in a monitor and the card shows its refresh rate, for example 60 Hz. If the display can do more at the same resolution, the card turns orange and says where to change it. Displays on HDMI are listed in the menu.
 - Edge markers (since 0.6, on by default since 0.7): a small glass mark stays at the screen edge next to every port in use, so you know where to hover. Turn them off with "Show edge markers" in the menu.
@@ -64,7 +65,7 @@ For bug reports, choose **Copy diagnostics** in the menu (since 0.9) and paste t
 
 ## How it works
 
-Everything comes from the IORegistry: the port position (`port-location`), the USB link speed (`UsbLinkSpeed`), the cable's e-marker data, the SD card mode (`AppleSDXCSlot`) and the Thunderbolt lane speed (`IOThunderboltPort`). Ejecting uses DiskArbitration. Charging power comes from `IOPortFeaturePowerSource`, contributed by [@MohammadAG](https://github.com/MohammadAG).
+CablePeek reads the IORegistry for the port position (`port-location`), the USB link speed (`UsbLinkSpeed`), the cable's e-marker data, the SD card mode (`AppleSDXCSlot`) and the Thunderbolt lane speed (`IOThunderboltPort`). Ejecting uses DiskArbitration. Charging power into the Mac comes from `IOPortFeaturePowerSource`, contributed by [@MohammadAG](https://github.com/MohammadAG). For power out, CablePeek matches the port controller to an AppleSMC channel by UUID and multiplies measured volts by amps. If unavailable, it leaves the value out.
 
 ## Contributing
 

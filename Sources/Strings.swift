@@ -51,6 +51,7 @@ enum Extra {
         ("no data", ["aucune donnée", "sin datos", "データなし", "데이터 없음"]),
         ("empty", ["libre", "libre", "空き", "비어 있음"]),
         (", charger up to %@ W", [", chargeur jusqu’à %@ W", ", cargador hasta %@ W", "、充電器は最大%@ W", ", 충전기 최대 %@ W"]),
+        ("Port output", ["Sortie du port", "Salida del puerto", "ポート出力", "포트 출력"]),
         ("Charging", ["Charge", "Carga", "充電", "충전"]),
         ("Cable chip", ["Puce du câble", "Chip del cable", "ケーブルのチップ", "케이블 칩"]),
         ("No cable chip found", ["Aucune puce de câble trouvée", "No se encontró chip en el cable", "ケーブルのチップが見つかりません", "케이블 칩을 찾지 못했습니다"]),

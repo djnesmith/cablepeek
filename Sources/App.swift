@@ -9,6 +9,11 @@ struct Card: View {
     var decor: Decor = .none
     var since = Date()
     @State private var state = ""   // "", busy, ok, fail
+    @State private var output: String?
+    var title: String {
+        if let output { return p.speedText.map { "\($0) · \(output)" } ?? output }
+        return p.speedText ?? (settled ? L("Keine Daten", "No data", "暂无数据") : L("Erkenne …", "Detecting …", "正在检测…"))
+    }
     var volumes: [String] { p.devices.flatMap(\.volumes) }
     func eject() {
         state = "busy"; Eject.busy += 1
@@ -46,8 +51,15 @@ struct Card: View {
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(color).frame(width: 18)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(p.speedText ?? (settled ? L("Keine Daten", "No data", "暂无数据") : L("Erkenne …", "Detecting …", "正在检测…")))
+                Text(title)
                     .font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
+                    .task {
+                        guard p.controllerID != nil, p.charger == nil else { return }
+                        while !Task.isCancelled {
+                            output = await Task.detached { [p] in p.outputText(short: true) }.value
+                            try? await Task.sleep(for: .seconds(1))
+                        }
+                    }
                 if settled || p.speedText != nil {
                     Text(line).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                     if p.verdict != nil && state.isEmpty { Text(p.detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1) }
@@ -224,8 +236,9 @@ struct Glass: ViewModifier {
         timers[n]?.invalidate()
         guard let w = panels.removeValue(forKey: n) else { return }
         syncHints(lastPorts)
+        // Ordering the panel out alone leaves the card's power sampling task running.
         NSAnimationContext.runAnimationGroup({ c in c.duration = 0.35; w.animator().alphaValue = 0 },
-                                             completionHandler: { MainActor.assumeIsolated { w.orderOut(nil) } })
+                                             completionHandler: { MainActor.assumeIsolated { w.orderOut(nil); w.contentView = nil } })
     }
 }
 
@@ -383,7 +396,7 @@ struct Glass: ViewModifier {
             let cable: String = p.cable.map { c in
                 "\(c.speed) \(c.watts)W \(c.active ? "active" : "passive")" + (c.metres.map { " ~\($0)m" } ?? "") + (c.vendorID.map { String(format: " vid %04x", $0) } ?? "")
             } ?? "no chip"
-            let charge: String = p.charger.map { "\(p.chargeText ?? "") (max \($0.maxWatts) W)" } ?? "no charge"
+            let charge: String = p.charger.map { "\(p.chargeText ?? "") (max \($0.maxWatts) W)" } ?? p.outputText() ?? "no charge"
             let tb: String = (p.tbBps.map { "| TB \(PortState.fmt($0)) \(p.tbName)" } ?? "") + (p.screen.map { " | screen \($0.w)x\($0.h) \($0.hz)/\($0.best) Hz" } ?? "")
             let parts: [String] = [p.place, "#\(p.number)", at, p.active ? "active" : "empty", p.speedText ?? "-", "|", p.detail, "|", p.verdict ?? "-", "|", cable, "|", charge, "|", p.transports.joined(separator: ","), tb]
             out += parts.joined(separator: " ") + "\n"
@@ -422,6 +435,7 @@ struct Glass: ViewModifier {
                                                          "，充电器最高 \(c.maxWatts) W") : ""
                     sub.addItem(withTitle: L("Laden", "Charging", "充电功率") + separator + charge + limit, action: nil, keyEquivalent: "")
                 }
+                if let output = p.outputText() { sub.addItem(withTitle: output, action: nil, keyEquivalent: "") }
                 if p.sdMBs == nil {
                     let chip = p.cable.map { L("Kabelchip", "Cable chip", "线缆芯片") + separator + "\($0.speed), \($0.watts) W, \($0.extra)" }
                     sub.addItem(withTitle: chip ?? L("Kein Kabelchip gefunden", "No cable chip found", "未检测到线缆芯片"), action: nil, keyEquivalent: "")
