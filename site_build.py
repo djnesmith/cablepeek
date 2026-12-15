@@ -10,7 +10,7 @@ L=[('At the port','Plug in on the left and it shows on the left. Your Mac knows 
 ('The slow part','Speed depends on cable, plug and device. If the cable has a chip, CablePeek reads it. If it cannot tell, it says so.'),
 ('Every port','The menu bar icon lists ports, devices and cable chips. It gets a dot when a drive runs at USB 2 speed.'),
 ('Hubs and docks','Hover the card to see every device behind a hub or dock, each with its own speed.'),
-('Charging','With only a charger on the port, CablePeek shows the negotiated watts, for USB-C and MagSafe. If the cable holds the charger back, it says so.'),
+('Charging','With only a charger on the port, CablePeek shows the negotiated watts, for USB-C and MagSafe. If the cable holds the charger back, it says so. When your Mac powers a device, like an iPhone, the card shows the watts going out.'),
 ('SD cards','Insert a card and CablePeek shows the speed of the slot connection, for example 100 MB/s, with a card icon so you can tell it from a cable.'),
 ('Thunderbolt','For Thunderbolt drives and docks it shows the negotiated link speed, for example 40 Gb/s, when macOS reports it.'),
 ('Displays','Plug in a monitor and CablePeek shows its refresh rate. If it runs slower than it could, it tells you where to change that.'),
@@ -23,7 +23,7 @@ BMC='https://buymeacoffee.com/diegoespresso'
 pop_c=f'<p class="cf">CablePeek is free. If it helps, you can <a class="bmc" href="{BMC}" target="_blank" rel="noopener">buy me a coffee</a>.</p>' if BMC else ''
 foot_c=f'CablePeek is free. If it helps, you can <a class="bmc" href="{BMC}" target="_blank" rel="noopener">buy me a coffee</a>.<br>' if BMC else ''
 D='https://github.com/diegobruegger-prog/cablepeek/releases/latest/download/CablePeek.zip'
-open('index.html','w').write(f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CablePeek for Mac</title><link rel="stylesheet" href="styles.css?v=17">
+open('index.html','w').write(f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CablePeek: check USB-C cable speed on your Mac</title><link rel="stylesheet" href="styles.css?v=17">
 <meta name="description" content="See the USB-C link speed next to the port when you plug in. Free for Mac."><meta property="og:title" content="CablePeek for Mac"><meta property="og:description" content="See the USB-C link speed next to the port when you plug in."><meta property="og:image" content="https://cablepeek.pages.dev/og.png?v=5"><meta name="twitter:card" content="summary_large_image">{fav}</head><body>
 <nav><div class="w"><b>CablePeek</b><a class="btn" href="{D}">Download</a></div></nav>
 <header class="hero"><div class="w"><h1>How fast is that cable?</h1><p>Plug it in. CablePeek shows the link speed<br class="d"> next to the port for four seconds.</p><a class="btn" href="{D}">Download for Mac</a><div class="g">Free for Apple Silicon. macOS 14 or later.</div></div>{mac}</header>
@@ -111,3 +111,17 @@ open('sitemap.xml','w').write('<?xml version="1.0" encoding="UTF-8"?><urlset xml
 # IndexNow-Schlüssel (Bing/Yandex): site/eb27bdd7909592fd3486e3d8a6cfd9e6.txt
 # Übersetzte Startseiten (/de/, /fr/, /es/, /ja/, /ko/, /zh/)
 import subprocess; subprocess.run(['python3','/Users/diegobrugger/kabeltempo/site_i18n.py'],check=True)
+# Für Google und Link-Vorschauen (unsichtbar): Vorschau-Angaben auf den Ratgeberseiten, App-Angaben auf den Startseiten
+import json,re
+for x in PAGES:
+    home=x=='' or x.endswith('/')
+    f=x+'index.html' if home else x+'.html'
+    h=open(f).read()
+    title=re.search('<title>(.*?)</title>',h)[1]; desc=re.search('name="description" content="(.*?)"',h)[1]
+    if home:
+        ld={'@context':'https://schema.org','@type':'SoftwareApplication','name':'CablePeek','description':desc,'url':'https://cablepeek.pages.dev/'+x,'image':'https://cablepeek.pages.dev/og.png','applicationCategory':'UtilitiesApplication','operatingSystem':'macOS 14 or later','downloadUrl':D,'offers':{'@type':'Offer','price':'0','priceCurrency':'USD'}}
+        add='<script type="application/ld+json">'+json.dumps(ld,ensure_ascii=False)+'</script>'
+    else:
+        add=f'<meta property="og:title" content="{title}"><meta property="og:description" content="{desc}"><meta property="og:image" content="https://cablepeek.pages.dev/og.png?v=5"><meta name="twitter:card" content="summary_large_image">'
+    assert h.count('</head>')==1,f
+    open(f,'w').write(h.replace('</head>',add+'</head>'))

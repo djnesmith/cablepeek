@@ -22,6 +22,7 @@ T = {
  'USB-Cをつないだ瞬間、ポートの横に実際の速度を表示。',
  'USB-C를 꽂는 순간 포트 옆에 실제 속도를 보여 줍니다.',
  '插入时在接口旁显示 USB-C 实际速度。'),
+'<title>CablePeek: check USB-C cable speed on your Mac</title>': ('<title>CablePeek: USB-C-Kabel-Tempo am Mac prüfen</title>', '<title>CablePeek : vérifier la vitesse d’un câble USB-C sur Mac</title>', '<title>CablePeek: comprueba la velocidad del cable USB-C en tu Mac</title>', '<title>CablePeek：MacでUSB-Cケーブルの速度を確認</title>', '<title>CablePeek: Mac에서 USB-C 케이블 속도 확인</title>', '<title>CablePeek：在 Mac 上查看 USB-C 线缆速度</title>'),
 'Download for Mac': ('Für Mac herunterladen', 'Télécharger pour Mac', 'Descargar para Mac', 'Mac版をダウンロード', 'Mac용 다운로드', '下载 Mac 版'),
 '>Download<': ('>Download<', '>Télécharger<', '>Descargar<', '>ダウンロード<', '>다운로드<', '>下载<'),
 'How fast is that cable?': ('Wie schnell ist dieses Kabel?', 'Ce câble est-il vraiment rapide ?', '¿Qué tan rápido es ese cable?', 'そのケーブル、本当に速い？', '그 케이블, 정말 빠를까?', '这根线到底有多快？'),
@@ -91,13 +92,13 @@ T = {
  '<b>ハブとドック</b><span>カードにポインタを置くと、ハブやドックの先の機器をそれぞれの速度で表示します。</span>',
  '<b>허브와 독</b><span>카드에 포인터를 올리면 허브나 독 뒤의 모든 기기를 각각의 속도와 함께 볼 수 있습니다.</span>',
  '<b>扩展坞和集线器</b><span>悬停在卡片上，可查看扩展坞或集线器后的每个设备及其速度。</span>'),
-'<b>Charging</b><span>With only a charger on the port, CablePeek shows the negotiated watts, for USB-C and MagSafe. If the cable holds the charger back, it says so.</span>': (
- '<b>Laden</b><span>Hängt nur ein Netzteil am Anschluss, zeigt CablePeek die ausgehandelten Watt, für USB-C und MagSafe. Bremst das Kabel das Netzteil, sagt es das.</span>',
- '<b>Charge</b><span>Avec seulement un chargeur sur le port, CablePeek affiche les watts négociés, en USB-C et MagSafe. Si le câble bride le chargeur, il le dit.</span>',
- '<b>Carga</b><span>Con solo un cargador en el puerto, CablePeek muestra los vatios negociados, para USB-C y MagSafe. Si el cable limita al cargador, lo dice.</span>',
- '<b>充電</b><span>充電器だけをつなぐと、USB-CとMagSafeでネゴシエートされたワット数を表示。ケーブルが充電を制限していればそれも表示します。</span>',
- '<b>충전</b><span>충전기만 연결하면 USB-C와 MagSafe에서 협상된 와트를 보여 줍니다. 케이블이 충전을 제한하면 알려 줍니다.</span>',
- '<b>充电</b><span>接口只接充电器时，CablePeek 显示协商的功率，支持 USB-C 和 MagSafe。线缆限制充电时也会提示。</span>'),
+'<b>Charging</b><span>With only a charger on the port, CablePeek shows the negotiated watts, for USB-C and MagSafe. If the cable holds the charger back, it says so. When your Mac powers a device, like an iPhone, the card shows the watts going out.</span>': (
+ '<b>Laden</b><span>Hängt nur ein Netzteil am Anschluss, zeigt CablePeek die ausgehandelten Watt, für USB-C und MagSafe. Bremst das Kabel das Netzteil, sagt es das. Versorgt dein Mac ein Gerät wie ein iPhone mit Strom, zeigt die Karte die abgegebenen Watt.</span>',
+ '<b>Charge</b><span>Avec seulement un chargeur sur le port, CablePeek affiche les watts négociés, en USB-C et MagSafe. Si le câble bride le chargeur, il le dit. Quand votre Mac alimente un appareil, comme un iPhone, la carte affiche les watts fournis.</span>',
+ '<b>Carga</b><span>Con solo un cargador en el puerto, CablePeek muestra los vatios negociados, para USB-C y MagSafe. Si el cable limita al cargador, lo dice. Cuando tu Mac alimenta un dispositivo, como un iPhone, la tarjeta muestra los vatios que entrega.</span>',
+ '<b>充電</b><span>充電器だけをつなぐと、USB-CとMagSafeでネゴシエートされたワット数を表示。ケーブルが充電を制限していればそれも表示します。MacがiPhoneなどに給電しているときは、出力ワット数をカードに表示します。</span>',
+ '<b>충전</b><span>충전기만 연결하면 USB-C와 MagSafe에서 협상된 와트를 보여 줍니다. 케이블이 충전을 제한하면 알려 줍니다. Mac이 iPhone 같은 기기에 전원을 공급하면 카드에 출력 와트를 보여 줍니다.</span>',
+ '<b>充电</b><span>接口只接充电器时，CablePeek 显示协商的功率，支持 USB-C 和 MagSafe。线缆限制充电时也会提示。Mac 为 iPhone 等设备供电时，卡片会显示输出功率。</span>'),
 '<b>SD cards</b><span>Insert a card and CablePeek shows the speed of the slot connection, for example 100 MB/s, with a card icon so you can tell it from a cable.</span>': (
  '<b>SD-Karten</b><span>Karte rein, und CablePeek zeigt das Tempo des Kartenslots, zum Beispiel 100 MB/s, mit Kartensymbol, damit man es vom Kabel unterscheidet.</span>',
  '<b>Cartes SD</b><span>Insérez une carte : CablePeek affiche la vitesse du lecteur, par exemple 100 Mo/s, avec une icône de carte pour la distinguer d’un câble.</span>',
