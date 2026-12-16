@@ -6,7 +6,7 @@ What `djnesmith/cablepeek` changes from `diegobruegger-prog/cablepeek`. The list
 `git log upstream/main..djnesmith`. Rule: every change adds its entry here and a line to the
 fork block at the top of `README.md`, in the same commit.
 
-Based on upstream 0.13 (04265c6) plus 32b3f25 (website only); merged from 0.4 (db816b1) and 0.7 (867cf6a) on 2026-11-27, 0.10 on 2026-12-07, 60a91a2 on 2026-12-11, 0.12 (077bbf7) on 2026-12-13, and 0.13 (04265c6) on 2026-12-14. Upstream has no tests. After a merge, run `./build.sh` and
+Based on upstream 0.13 (04265c6) plus 32b3f25 (website only) and 739bd59 (signing, replaced by the fork's); merged from 0.4 (db816b1) and 0.7 (867cf6a) on 2026-11-27, 0.10 on 2026-12-07, 60a91a2 on 2026-12-11, 0.12 (077bbf7) on 2026-12-13, and 0.13 (04265c6) on 2026-12-14. Upstream has no tests. After a merge, run `./build.sh` and
 `build/cablepeek.noindex/CablePeek.app/Contents/MacOS/CablePeek --dump`, then the checks below.
 
 ## Security
@@ -30,6 +30,8 @@ resolve `Update.swift` as deleted and drop upstream's updater menu lines from `m
 `build.sh` signs with `$SIGN_IDENTITY`, else this Mac's one "Apple Development" identity (it
 stops if it finds none or several), with the hardened runtime, instead of upstream's ad hoc signature. The bundle ID is `com.djnesmith.cablepeek`.
 No entitlements. `SIGN_IDENTITY=- ./build.sh` still gives an ad hoc build.
+Upstream 739bd59 signs with a "Developer ID Application" identity when the keychain has one, else ad hoc;
+in a merge, keep the fork's signing block in `build.sh` instead.
 - Files: `build.sh`
 - Check: `codesign -dv --verbose=2 /Applications/CablePeek.app` shows
   `Identifier=com.djnesmith.cablepeek`, `TeamIdentifier=` your team (read it with `codesign -dv`) and `flags=0x10000(runtime)`.
