@@ -1,5 +1,6 @@
 import Foundation
 import IOKit
+import IOKit.ps
 import AppKit
 
 private let preferredLanguage = Locale.Language(identifier: Locale.preferredLanguages.first ?? "en")
@@ -27,7 +28,7 @@ struct Cable {
     }
 }
 /// Negotiated charging contract (USB-PD) and the charger's total power offering.
-struct Charger { var watts: Int; var volts: Double; var maxWatts: Int; var pd: Bool }
+struct Charger { var watts: Int; var volts: Double; var maxWatts: Int; var pd: Bool; var system = false }
 /// External display: current refresh rate and the best one it offers at the same resolution.
 struct Screen: Equatable {
     var name: String; var w: Int; var h: Int; var hz: Int; var best: Int
@@ -75,6 +76,7 @@ struct PortState {
     }
     var chargeText: String? {
         charger.map { c in
+            guard c.volts > 0 else { return "\(c.watts) W" }
             let v = c.volts.rounded() == c.volts ? "\(Int(c.volts)) V" : String(format: "%.1f V", c.volts)
             return "\(c.watts) W · \(v)"
         }
@@ -294,6 +296,17 @@ enum Hardware {
             return Screen(name: name ?? L("Bildschirm", "Display", "显示器"), w: m.pixelWidth, h: m.pixelHeight, hz: hz, best: max(best, hz))
         }
     }
+    /// The connected power adapter as macOS reports it, without the port it is on.
+    static func adapter() -> Charger? {
+        (IOPSCopyExternalPowerAdapterDetails()?.takeRetainedValue() as? [String: Any]).flatMap(adapter)
+    }
+    static func adapter(_ d: [String: Any]) -> Charger? {
+        guard let w = (d[kIOPSPowerAdapterWattsKey] as? NSNumber)?.intValue, w > 0, d["IsWireless"] as? Bool != true else { return nil }
+        let mv = (d["AdapterVoltage"] as? NSNumber)?.doubleValue ?? 0
+        // Without PD, USB-C ends at 5 V and 15 W.
+        let pd = w > 15 || mv > 5500 || (d["Description"] as? String ?? "").lowercased().hasPrefix("pd")
+        return Charger(watts: w, volts: (mv / 100).rounded() / 10, maxWatts: w, pd: pd, system: true)
+    }
     static func scan() -> [PortState] {
         var ports: [Int: PortState] = [:]
         each("IOPort") { e in
@@ -354,6 +367,10 @@ enum Hardware {
                 IOObjectRelease(c)
             }
         }
+        // Some Macs (first seen on MacBook Neo, Mac17,5) show no contract at the port. macOS still knows the adapter;
+        // use it only when no port has a charger and a single port is in use, so there is no guessing.
+        let used = ports.values.filter { $0.active && $0.number < sdBase }
+        if used.count == 1, used[0].charger == nil, let a = adapter() { ports[used[0].number]?.charger = a }
         var bus: [UInt32: Int] = [:]
         each("AppleUSBHostPort") { e in
             guard let l = (prop(e, "locationID") as? NSNumber)?.uint32Value else { return }

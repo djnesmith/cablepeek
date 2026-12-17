@@ -396,7 +396,7 @@ struct Glass: ViewModifier {
             let cable: String = p.cable.map { c in
                 "\(c.speed) \(c.watts)W \(c.active ? "active" : "passive")" + (c.metres.map { " ~\($0)m" } ?? "") + (c.vendorID.map { String(format: " vid %04x", $0) } ?? "")
             } ?? "no chip"
-            let charge: String = p.charger.map { "\(p.chargeText ?? "") (max \($0.maxWatts) W)" } ?? p.outputText() ?? "no charge"
+            let charge: String = p.charger.map { "\(p.chargeText ?? "") (max \($0.maxWatts) W)\($0.system ? " from system" : "")" } ?? p.outputText() ?? "no charge"
             let tb: String = (p.tbBps.map { "| TB \(PortState.fmt($0)) \(p.tbName)" } ?? "") + (p.screen.map { " | screen \($0.w)x\($0.h) \($0.hz)/\($0.best) Hz" } ?? "")
             let parts: [String] = [p.place, "#\(p.number)", at, p.active ? "active" : "empty", p.speedText ?? "-", "|", p.detail, "|", p.verdict ?? "-", "|", cable, "|", charge, "|", p.transports.joined(separator: ","), tb]
             out += parts.joined(separator: " ") + "\n"
